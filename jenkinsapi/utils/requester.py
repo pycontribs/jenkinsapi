@@ -182,7 +182,9 @@ class Requester(object):
         redacted = []
         for key, value in pairs:
             key_lower = str(key).lower()
-            if any(sensitive in key_lower for sensitive in self._sensitive_keys):
+            if any(
+                sensitive in key_lower for sensitive in self._sensitive_keys
+            ):
                 value = "***"
             redacted.append((key, value))
         return urlparse.urlencode(redacted)
