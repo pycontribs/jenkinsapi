@@ -160,6 +160,35 @@ class Requester(object):
                 redacted[key] = item
         return redacted
 
+    def _redact_body(self, data):
+        """Redact sensitive values from a request body for error messages.
+
+        Bodies reach this module as dicts (multipart form data) or as
+        url-encoded strings (see Credentials.create and
+        Jenkins.create_user), so both shapes are handled.
+        """
+        if data is None or isinstance(data, (dict, list)):
+            return self._redact_dict(data)
+        if isinstance(data, bytes):
+            try:
+                data = data.decode("utf-8")
+            except UnicodeDecodeError:
+                return "***"
+        if not isinstance(data, str):
+            return data
+        pairs = urlparse.parse_qsl(data, keep_blank_values=True)
+        if not pairs:
+            return data
+        redacted = []
+        for key, value in pairs:
+            key_lower = str(key).lower()
+            if any(
+                sensitive in key_lower for sensitive in self._sensitive_keys
+            ):
+                value = "***"
+            redacted.append((key, value))
+        return urlparse.urlencode(redacted)
+
     def _redact_url(self, url):
         parts = urlparse.urlsplit(url)
         if parts.username or parts.password:
@@ -301,9 +330,9 @@ class Requester(object):
             raise JenkinsAPIException(
                 "Operation failed. url={0}, data={1}, headers={2}, "
                 "status={3}, text={4}".format(
-                    response.url,
-                    data,
-                    headers,
+                    self._redact_url(response.url),
+                    self._redact_body(data),
+                    self._redact_dict(headers),
                     response.status_code,
                     response.text.encode("UTF-8"),
                 )
@@ -322,8 +351,8 @@ class Requester(object):
             raise JenkinsAPIException(
                 "Operation failed. url={0}, headers={1}, status={2}, "
                 "text={3}".format(
-                    response.url,
-                    headers,
+                    self._redact_url(response.url),
+                    self._redact_dict(headers),
                     response.status_code,
                     response.text.encode("UTF-8"),
                 )

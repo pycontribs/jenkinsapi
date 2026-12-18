@@ -393,3 +393,78 @@ def test_configure_max_retries():
     )
     for adapter in req.session.adapters.values():
         assert adapter.max_retries.total == 3
+
+
+class _ErrorResponse(object):
+    def __init__(self, status_code=500):
+        self.status_code = status_code
+        self.url = "http://user:pa55w0rd@dummy/job/x/build"
+        self.text = "something went wrong"
+
+
+def test_post_error_message_redacts_dict_secrets(monkeypatch):
+    monkeypatch.setattr(
+        requests.Session, "post", lambda *a, **kw: _ErrorResponse()
+    )
+
+    req = Requester("foo", "bar")
+    with pytest.raises(JenkinsAPIException) as error:
+        req.post_and_confirm_status(
+            url="http://dummy",
+            data={"username": "foo", "password": "s3cr3t-password"},
+            headers={"Authorization": "Basic Zm9vOmJhcg=="},
+        )
+
+    message = str(error.value)
+    assert "s3cr3t-password" not in message
+    assert "Zm9vOmJhcg==" not in message
+    assert "***" in message
+    assert "status=500" in message
+
+
+def test_post_error_message_redacts_urlencoded_secrets(monkeypatch):
+    monkeypatch.setattr(
+        requests.Session, "post", lambda *a, **kw: _ErrorResponse()
+    )
+
+    req = Requester("foo", "bar")
+    with pytest.raises(JenkinsAPIException) as error:
+        req.post_and_confirm_status(
+            url="http://dummy",
+            data="username=foo&password1=s3cr3t-password&password2=s3cr3t-password&fullname=foo",
+        )
+
+    message = str(error.value)
+    assert "s3cr3t-password" not in message
+    assert "***" in message
+    assert "username=foo" in message
+
+
+def test_get_error_message_redacts_headers(monkeypatch):
+    monkeypatch.setattr(
+        requests.Session, "get", lambda *a, **kw: _ErrorResponse()
+    )
+
+    req = Requester("foo", "bar")
+    with pytest.raises(JenkinsAPIException) as error:
+        req.get_and_confirm_status(
+            url="http://dummy", headers={"Authorization": "Basic Zm9vOmJhcg=="}
+        )
+
+    message = str(error.value)
+    assert "Zm9vOmJhcg==" not in message
+    assert "***" in message
+    assert "status=500" in message
+
+
+def test_error_message_redacts_credentials_in_url(monkeypatch):
+    monkeypatch.setattr(
+        requests.Session, "get", lambda *a, **kw: _ErrorResponse()
+    )
+
+    req = Requester("foo", "bar")
+    with pytest.raises(JenkinsAPIException) as error:
+        req.get_and_confirm_status(url="http://dummy")
+
+    message = str(error.value)
+    assert "pa55w0rd" not in message
